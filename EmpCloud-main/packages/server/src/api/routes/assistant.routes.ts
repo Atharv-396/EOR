@@ -56,7 +56,7 @@ router.post("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = requestSchema.safeParse(req.body);
     if (!parsed.success) throw new ValidationError("Invalid assistant request", parsed.error.flatten());
-    sendSuccess(res, await sendAssistantMessage(req.user!, parsed.data));
+    sendSuccess(res, await sendAssistantMessage(req.user!, parsed.data as any));
   } catch (error) { next(error); }
 });
 
@@ -82,7 +82,7 @@ router.post("/stream", async (req: Request, res: Response, next: NextFunction) =
   }, 15_000);
 
   try {
-    const result = await streamAssistantMessage(req.user!, parsed.data, {
+    const result = await streamAssistantMessage(req.user!, parsed.data as any, {
       onConversation: (conversationId) => emit("conversation", { conversation_id: conversationId }),
       onStatus: (status) => emit("status", status),
       onDelta: (delta) => emit("delta", { text: delta }),

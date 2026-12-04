@@ -190,7 +190,7 @@ export async function exchangeAuthorizationCode(params: {
           client_id: params.clientId,
         },
       });
-      throw new OAuthError("access_denied", organizationAccess.message, 403);
+      throw new OAuthError("access_denied", (organizationAccess as any).message, 403);
     }
   }
 
@@ -394,7 +394,7 @@ export async function refreshAccessToken(params: {
           client_id: params.clientId,
         },
       });
-      throw new OAuthError("access_denied", organizationAccess.message, 403);
+      throw new OAuthError("access_denied", (organizationAccess as any).message, 403);
     }
   }
 

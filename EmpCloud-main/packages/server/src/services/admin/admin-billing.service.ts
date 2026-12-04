@@ -156,7 +156,7 @@ export async function listInvoices(params?: {
         .whereIn("id", fallbackOrganizationIds)
         .select("id", "name", "email")
     : [];
-  const fallbackOrganizationById = new Map(
+  const fallbackOrganizationById = new Map<number, any>(
     fallbackOrganizations.map((organization: any) => [Number(organization.id), organization]),
   );
   for (const mapping of metadataMappings) {

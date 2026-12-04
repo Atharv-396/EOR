@@ -406,7 +406,7 @@ export async function getSurveyResults(orgId: number, surveyId: number, requesti
 
   const responseCount = Number(survey.response_count);
 
-  const questionResults = [];
+  const questionResults: any[] = [];
 
   for (const q of questions) {
     // Parse options
@@ -479,7 +479,7 @@ export async function getSurveyResults(orgId: number, surveyId: number, requesti
   }
 
   // Overall eNPS if survey type is enps
-  let overallENPS = null;
+  let overallENPS: any = null;
   if (survey.type === "enps") {
     const enpsQuestion = questions.find((q: any) => q.question_type === "enps_0_10");
     if (enpsQuestion) {
@@ -522,9 +522,8 @@ export async function getActiveSurveys(orgId: number, userId: number) {
     .orderBy("created_at", "desc");
 
   // Filter by target and check if already responded
-  const result = [];
+  const result: any[] = [];
   for (const s of surveys) {
-    // Target filtering
     if (s.target_type !== "all" && s.target_ids) {
       // For now include all — more advanced filtering can be added later
       // based on user's department/role
@@ -584,7 +583,7 @@ export async function getMyResponses(orgId: number, userId: number) {
   const activeSurveys = await db("surveys")
     .where({ organization_id: orgId, is_anonymous: true });
 
-  const anonymousResponses = [];
+  const anonymousResponses: any[] = [];
   for (const s of activeSurveys) {
     const anonymousId = hashAnonymousId(s.id, userId);
     const resp = await db("survey_responses")
@@ -662,7 +661,7 @@ export async function getSurveyDashboard(orgId: number) {
     .orderBy("created_at", "desc")
     .first();
 
-  let enpsScore = null;
+  let enpsScore: number | null = null;
   if (latestEnps) {
     const enpsResult = await calculateENPS(latestEnps.id);
     enpsScore = enpsResult?.score ?? null;

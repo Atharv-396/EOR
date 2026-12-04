@@ -81,7 +81,7 @@ export async function setAdditionalManagers(
     const validCount = await db("users")
       .where({ organization_id: orgId, status: 1 })
       .whereIn("id", cleaned)
-      .count<[{ c: number }]>("id as c");
+      .count("id as c");
     if (Number(validCount[0].c) !== cleaned.length) {
       throw new Error("One or more manager IDs are invalid (different org, inactive, or not found)");
     }

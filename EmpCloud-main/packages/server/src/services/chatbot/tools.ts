@@ -351,10 +351,10 @@ export const tools: ToolDefinition[] = [
         .whereIn("user_id", userIds)
         .select("user_id", "status", "check_in", "check_out");
 
-      const recordMap = new Map(records.map((r: any) => [r.user_id, r]));
+      const recordMap = new Map(records.map((r: any) => [r.user_id, r as any]));
 
       const summary = employees.map((e) => {
-        const rec = recordMap.get(e.id);
+        const rec = recordMap.get(e.id) as any;
         return {
           name: `${e.first_name} ${e.last_name}`,
           status: rec?.status || "not_checked_in",
@@ -442,10 +442,10 @@ export const tools: ToolDefinition[] = [
         .whereIn("user_id", userIds)
         .select("user_id", "status", "check_in", "check_out", "worked_minutes");
 
-      const recordMap = new Map(records.map((r) => [r.user_id, r]));
+      const recordMap = new Map(records.map((r: any) => [r.user_id, r as any]));
 
       const details = teamMembers.map((m) => {
-        const rec = recordMap.get(m.id);
+        const rec = recordMap.get(m.id) as any;
         return {
           name: `${m.first_name} ${m.last_name}`,
           designation: m.designation || null,

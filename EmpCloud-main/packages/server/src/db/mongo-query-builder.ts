@@ -114,7 +114,7 @@ export class MongoQueryBuilder {
    * Push to an array field
    */
   async push(filter: any, field: string, value: any): Promise<any> {
-    const result = await this.collection.updateOne(filter, { $push: { [field]: value } });
+    const result = await this.collection.updateOne(filter, { $push: { [field]: value } } as any);
     return {
       matched: result.matchedCount,
       modified: result.modifiedCount,
@@ -125,7 +125,7 @@ export class MongoQueryBuilder {
    * Pull from an array field
    */
   async pull(filter: any, field: string, value: any): Promise<any> {
-    const result = await this.collection.updateOne(filter, { $pull: { [field]: value } });
+    const result = await this.collection.updateOne(filter, { $pull: { [field]: value } } as any);
     return {
       matched: result.matchedCount,
       modified: result.modifiedCount,

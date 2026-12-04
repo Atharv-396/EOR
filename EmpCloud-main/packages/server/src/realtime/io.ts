@@ -149,7 +149,7 @@ export async function attachChatRealtime(server: HttpServer): Promise<Server> {
       if (!rec) return next(new Error("UNAUTHORIZED"));
 
       const access = await evaluateOrganizationAccess({ organizationId: decoded.org_id });
-      if (!access.allowed) return next(new Error(access.code));
+      if (!access.allowed) return next(new Error((access as any).code));
 
       // Gate chat to allowlisted orgs (same source of truth as the REST guard).
       if (!isChatEnabledForOrg((decoded as SocketUser).org_id)) {

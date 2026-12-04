@@ -391,7 +391,7 @@ export async function kioskAuth(body: { userName?: string; email?: string; secre
   const cameraOverlay = Number(org?.camera_overlay_status ?? 0);
   const [deptCountRow] = await db("biometric_departments")
     .whereIn("organization_id", orgIds)
-    .count<{ count: number | string }[]>({ count: "*" });
+    .count({ count: "*" });
   const deptStatus = Number(deptCountRow?.count ?? 0) > 0 ? 1 : 0;
 
   return {
@@ -649,7 +649,7 @@ export async function fetchUsersForKiosk(
 
   const countQuery = db("users as u").whereIn("u.organization_id", orgIds);
   if (params.location_id) countQuery.where("u.location_id", params.location_id);
-  const [countRow] = await countQuery.count<{ total: number | string }[]>({ total: "*" });
+  const [countRow] = await countQuery.count({ total: "*" });
   const total = Number(countRow?.total ?? 0);
 
   const rows = await listQuery
@@ -1076,7 +1076,7 @@ async function countCheckedIn(orgId: number, locationId: number, date: string) {
     .where("u.status", 1)
     .where("u.location_id", locationId)
     .whereNotNull("ar.check_in")
-    .count<{ checkIn: number | string }[]>({ checkIn: "*" });
+    .count({ checkIn: "*" });
   return Number(row?.checkIn ?? 0);
 }
 
@@ -1090,7 +1090,7 @@ async function countCheckedOut(orgId: number, locationId: number, date: string) 
     .where("u.location_id", locationId)
     .whereNotNull("ar.check_in")
     .whereNotNull("ar.check_out")
-    .count<{ checkOut: number | string }[]>({ checkOut: "*" });
+    .count({ checkOut: "*" });
   return Number(row?.checkOut ?? 0);
 }
 
@@ -1098,7 +1098,7 @@ async function countSuspend(orgId: number, locationId: number) {
   const db = getDB();
   const [row] = await db("users")
     .where({ organization_id: orgId, location_id: locationId, status: 2 })
-    .count<{ suspend: number | string }[]>({ suspend: "*" });
+    .count({ suspend: "*" });
   return Number(row?.suspend ?? 0);
 }
 
@@ -1124,7 +1124,7 @@ async function countAbsent(orgId: number, locationId: number, date: string, cust
   } else {
     q.whereNull("ar.id");
   }
-  const [row] = await q.count<{ absent: number | string }[]>({ absent: "*" });
+  const [row] = await q.count({ absent: "*" });
   return Number(row?.absent ?? 0);
 }
 
@@ -1137,7 +1137,7 @@ async function countPresent(orgId: number, locationId: number, date: string) {
     .where("ar.date", date)
     .where("u.location_id", locationId)
     .whereRaw("TIMESTAMPDIFF(SECOND, ar.check_in, ar.check_out) >= ?", [attendanceHours])
-    .count<{ present: number | string }[]>({ present: "*" });
+    .count({ present: "*" });
   return Number(row?.present ?? 0);
 }
 
@@ -1145,7 +1145,7 @@ async function countTotalUsers(orgId: number, locationId: number) {
   const db = getDB();
   const [row] = await db("users")
     .where({ organization_id: orgId, location_id: locationId })
-    .count<{ total: number | string }[]>({ total: "*" });
+    .count({ total: "*" });
   return Number(row?.total ?? 0);
 }
 

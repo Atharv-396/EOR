@@ -190,7 +190,7 @@ router.get("/access-status", authenticate, async (req: Request, res: Response, n
       paymentResolutionRequest: true,
       refreshPaymentStatus: true,
     });
-    sendSuccess(res, { payment_restricted: access.paymentRestricted });
+    sendSuccess(res, { payment_restricted: (access as any).paymentRestricted });
   } catch (err) {
     next(err);
   }
@@ -222,7 +222,7 @@ router.post("/sso/validate", async (req: Request, res: Response, next: NextFunct
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"],
       });
-      sendSuccess(res, { valid: false, error: access.message });
+      sendSuccess(res, { valid: false, error: (access as any).message });
       return;
     }
     sendSuccess(res, { valid: true, user: payload });

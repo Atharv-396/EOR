@@ -70,7 +70,7 @@ export async function deleteTier(id: number) {
   const inUse = await db("plan_tiers as t")
     .join("org_subscriptions as s", "s.plan_tier", "t.slug")
     .where("t.id", id)
-    .count<{ n: number }[]>("* as n")
+    .count("* as n")
     .first();
   if (inUse && Number(inUse.n) > 0) {
     throw new ValidationError(
@@ -306,7 +306,7 @@ export async function deleteBillingCycle(id: number) {
   if (!existing) throw new NotFoundError("Billing cycle");
   const inUse = await db("org_subscriptions")
     .where({ billing_cycle: existing.cycle })
-    .count<{ n: number }[]>("* as n")
+    .count("* as n")
     .first();
   if (inUse && Number(inUse.n) > 0) {
     throw new ValidationError(

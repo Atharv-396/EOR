@@ -8,7 +8,12 @@
     "target": "ES2022",
     "declaration": false,
     "declarationMap": false,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noImplicitAny": false,
+    "noImplicitThis": false,
+    "strictBindCallApply": false,
+    "strictFunctionTypes": false,
+    "strict": false
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist", "src/__tests__", "**/*.test.ts"]

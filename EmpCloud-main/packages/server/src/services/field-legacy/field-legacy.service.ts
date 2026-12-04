@@ -606,7 +606,7 @@ export async function getAttendanceSheet(body: {
   const orgCountRow = await db("users")
     .where({ organization_id: orgId })
     .whereNot("role", "super_admin")
-    .count<{ c: number }[]>("* as c");
+    .count("* as c");
   const orgTotalCount = Number(orgCountRow[0]?.c ?? 0);
 
   // Field employees (org directory, minus super_admin). When `employee_id` is

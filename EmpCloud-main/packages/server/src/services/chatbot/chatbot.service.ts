@@ -201,7 +201,7 @@ async function handleTeamAttendance(orgId: number, userId: number): Promise<Chat
     .whereIn("user_id", userIds)
     .select("user_id", "status", "check_in", "check_out");
 
-  const recordMap = new Map(records.map((r: any) => [r.user_id, r]));
+  const recordMap = new Map(records.map((r: any) => [r.user_id, r as any]));
 
   let present = 0;
   let absent = 0;
@@ -213,7 +213,7 @@ async function handleTeamAttendance(orgId: number, userId: number): Promise<Chat
   table += "|---|---|---|\n";
 
   for (const m of teamMembers) {
-    const rec = recordMap.get(m.id);
+    const rec = recordMap.get(m.id) as any;
     const status = rec?.status || "not_checked_in";
     const checkIn = toIST(rec?.check_in);
 

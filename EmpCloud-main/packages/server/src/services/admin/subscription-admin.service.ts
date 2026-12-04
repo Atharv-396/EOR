@@ -53,7 +53,7 @@ export async function listSubscriptions(filters?: {
     });
   }
 
-  const totalQ = baseQuery.clone().count<{ n: number }[]>("s.id as n").first();
+  const totalQ = baseQuery.clone().count("s.id as n").first();
   const rowsQ = baseQuery.clone()
     .select(
       "s.id",

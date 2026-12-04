@@ -386,7 +386,7 @@ export async function getCheckInTrends(
       weekMap.get(weekKey)!.push(ci);
     }
 
-    const trends = [];
+    const trends: any[] = [];
     for (const [weekStart, entries] of weekMap) {
       const moodDist: Record<string, number> = {};
       let energySum = 0;
@@ -412,7 +412,7 @@ export async function getCheckInTrends(
     dayMap.get(dateStr)!.push(ci);
   }
 
-  const trends = [];
+  const trends: any[] = [];
   for (const [date, entries] of dayMap) {
     const moodDist: Record<string, number> = {};
     let energySum = 0;

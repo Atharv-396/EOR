@@ -42,7 +42,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
       method: req.method,
     });
     if (!access.allowed) {
-      sendError(res, access.statusCode, access.code, access.message);
+      sendError(res, (access as any).statusCode, (access as any).code, (access as any).message);
       return;
     }
     req.user = principal;

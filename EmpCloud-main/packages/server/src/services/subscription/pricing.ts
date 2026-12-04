@@ -47,8 +47,7 @@ const CACHE_TTL_MS = 60_000;
 
 async function loadPricing(): Promise<PricingRow[]> {
   const now = Date.now();
-  if (cachedPricing && now - cachedAt < CACHE_TTL_MS) return cachedPricing;
-  const db = getDB();
+  if (cachedPricing && now - cachedAt < CACHE_TTL_MS) return cachedPricing;  const db = getDB();
   try {
     const rows = await db("plan_pricing as pp")
       .join("plan_tiers as t", "pp.tier_id", "t.id")
@@ -70,7 +69,7 @@ async function loadPricing(): Promise<PricingRow[]> {
       effective_from: String(r.effective_from).slice(0, 10),
     }));
     cachedAt = now;
-    return cachedPricing;
+    return cachedPricing ?? [];
   } catch {
     return [];
   }

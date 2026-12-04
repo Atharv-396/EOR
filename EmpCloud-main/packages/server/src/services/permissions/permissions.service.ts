@@ -63,20 +63,20 @@ export async function resolveUserPermissions(
   // This is the "per-org override" pattern: editing a system role transparently
   // forks a global template into an org-scoped row so org A's edits don't
   // bleed into org B.
-  const userOrg = await db("users").where({ id: userId }).select("organization_id").first<{ organization_id: number } | undefined>();
+  const userOrg = await db("users").where({ id: userId }).select("organization_id").first() as { organization_id: number } | undefined;
   const orgId = userOrg?.organization_id;
 
   let systemRoleRow: RoleRow | undefined;
   if (orgId != null) {
     systemRoleRow = await db("roles")
       .where({ organization_id: orgId, name: systemRole, type: SYSTEM, is_active: true })
-      .first<RoleRow | undefined>();
+      .first() as RoleRow | undefined;
   }
   if (!systemRoleRow) {
     systemRoleRow = await db("roles")
       .whereNull("organization_id")
       .andWhere({ name: systemRole, type: SYSTEM, is_active: true })
-      .first<RoleRow | undefined>();
+      .first() as RoleRow | undefined;
   }
 
   const systemPermissions = systemRoleRow
@@ -88,7 +88,7 @@ export async function resolveUserPermissions(
     .join("roles", "roles.id", "user_roles.role_id")
     .where("user_roles.user_id", userId)
     .andWhere("roles.is_active", true)
-    .select<RoleRow[]>("roles.*");
+    .select("roles.*");
 
   const customPermissions = customRoleRows.flatMap((r) => parsePermissions(r.permissions));
 
@@ -122,7 +122,7 @@ export function listAllPermissionKeys(): string[] {
  * global one in the response so the UI doesn't show two rows with the same
  * name.
  */
-export async function listRolesForOrg(orgId: number): Promise<RoleRow[]> {
+export async function listRolesForOrg(orgId: number): Promise<any> {
   const db = getDB();
   const rows = await db("roles")
     .where(function () {
@@ -131,7 +131,7 @@ export async function listRolesForOrg(orgId: number): Promise<RoleRow[]> {
     .andWhere({ is_active: true })
     .orderByRaw("organization_id IS NULL DESC") // global templates first, override picks below
     .orderBy("name")
-    .select<RoleRow[]>("*");
+    .select("*");
 
   // Collapse system-role duplicates: if both NULL-scoped (global template) and
   // org-scoped (override) exist for the same name, keep the org-scoped row.
@@ -157,13 +157,13 @@ async function ensureOrgSystemRoleCopy(orgId: number, name: string): Promise<num
   const db = getDB();
   const existing = await db("roles")
     .where({ organization_id: orgId, name, type: SYSTEM })
-    .first<RoleRow | undefined>();
+    .first() as RoleRow | undefined;
   if (existing) return existing.id;
 
   const template = await db("roles")
     .whereNull("organization_id")
     .andWhere({ name, type: SYSTEM })
-    .first<RoleRow | undefined>();
+    .first() as RoleRow | undefined;
   const permissions = template
     ? parsePermissions(template.permissions)
     : (SYSTEM_ROLE_DEFAULTS[name] ?? []);
@@ -189,7 +189,7 @@ export async function getRoleById(orgId: number, id: number): Promise<RoleRow | 
     .andWhere(function () {
       this.whereNull("organization_id").orWhere({ organization_id: orgId });
     })
-    .first<RoleRow | undefined>();
+    .first() as RoleRow | undefined;
   if (!row) return null;
   return { ...row, permissions: parsePermissions(row.permissions) };
 }
@@ -206,7 +206,7 @@ export async function getRoleById(orgId: number, id: number): Promise<RoleRow | 
  */
 export async function ensureEditableRoleId(orgId: number, id: number): Promise<number> {
   const db = getDB();
-  const row = await db("roles").where({ id }).first<RoleRow | undefined>();
+  const row = await db("roles").where({ id }).first() as RoleRow | undefined;
   if (!row) throw new ValidationError("Role not found");
   if (row.type === SYSTEM && row.organization_id === null) {
     return ensureOrgSystemRoleCopy(orgId, row.name);
@@ -264,7 +264,7 @@ export async function updateCustomRole(params: {
   is_active?: boolean;
 }): Promise<{ id: number }> {
   const db = getDB();
-  const original = await db("roles").where({ id: params.id }).first<RoleRow | undefined>();
+  const original = await db("roles").where({ id: params.id }).first() as RoleRow | undefined;
   if (!original) throw new ValidationError("Role not found");
 
   const isSystem = original.type === SYSTEM;
@@ -311,7 +311,7 @@ export async function updateCustomRole(params: {
 
 export async function deleteCustomRole(orgId: number, id: number): Promise<void> {
   const db = getDB();
-  const role = await db("roles").where({ id }).first<RoleRow | undefined>();
+  const role = await db("roles").where({ id }).first() as RoleRow | undefined;
   if (!role) throw new ValidationError("Role not found");
 
   // For an org-scoped system role override: "delete" means revert to the
@@ -332,13 +332,13 @@ export async function deleteCustomRole(orgId: number, id: number): Promise<void>
   await db("roles").where({ id }).delete();
 }
 
-export async function listUserCustomRoles(userId: number): Promise<RoleRow[]> {
+export async function listUserCustomRoles(userId: number): Promise<any> {
   const db = getDB();
   return db("user_roles")
     .join("roles", "roles.id", "user_roles.role_id")
     .where("user_roles.user_id", userId)
     .andWhere("roles.is_active", true)
-    .select<RoleRow[]>("roles.*")
+    .select("roles.*")
     .then((rows) =>
       rows.map((r) => ({ ...r, permissions: parsePermissions(r.permissions) })),
     );
@@ -350,7 +350,7 @@ export async function assignRoleToUser(params: {
   roleId: number;
 }): Promise<void> {
   const db = getDB();
-  const role = await db("roles").where({ id: params.roleId }).first<RoleRow | undefined>();
+  const role = await db("roles").where({ id: params.roleId }).first() as RoleRow | undefined;
   if (!role) throw new ValidationError("Role not found");
   if (role.type === SYSTEM) {
     throw new ValidationError(
@@ -377,7 +377,7 @@ export async function unassignRoleFromUser(
   roleId: number,
 ): Promise<void> {
   const db = getDB();
-  const role = await db("roles").where({ id: roleId }).first<RoleRow | undefined>();
+  const role = await db("roles").where({ id: roleId }).first() as RoleRow | undefined;
   if (!role || role.organization_id !== orgId) {
     throw new ValidationError("Role not found");
   }
