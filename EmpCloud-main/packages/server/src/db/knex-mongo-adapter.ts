@@ -373,8 +373,8 @@ export class QueryBuilder {
 
   count(expr: string): this {
     this._isCount = true;
-    // Parse "* as count" or "id as total"
-    const m = expr.match(/\w+\s+as\s+(\w+)/i);
+    // Parse "* as count", "id as total", "announcements.id as count"
+    const m = expr.match(/(?:\*|\w+(?:\.\w+)?)\s+as\s+(\w+)/i);
     if (m) this._countAlias = m[1];
     return this;
   }

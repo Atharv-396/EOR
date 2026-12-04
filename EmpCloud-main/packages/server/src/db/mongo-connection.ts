@@ -18,25 +18,42 @@ export async function initMongoDB(): Promise<Db> {
     throw new Error("MongoDB URI not found. Set MONGODB_URI in .env");
   }
 
-  client = new MongoClient(mongoUrl, {
-    maxPoolSize: process.env.VERCEL ? 1 : 20,
-    minPoolSize: process.env.VERCEL ? 0 : 2,
-    connectTimeoutMS: 10000,
-    socketTimeoutMS: 45000,
-  });
+  // Try the configured URI first (Atlas or remote), then fall back to local
+  const urisToTry = [mongoUrl];
+  if (!mongoUrl.includes("localhost") && !mongoUrl.includes("127.0.0.1")) {
+    urisToTry.push("mongodb://localhost:27017/empcloud");
+  }
 
-  await client.connect();
-  // Prefer the database name embedded in the URI (e.g. mongodb://host/mydb).
-  // Fall back to DB_NAME only when the URI has no path, and final fallback is "empcloud".
-  // This prevents DB_NAME=railway (a MySQL railway default) from hijacking the MongoDB db name.
-  const uriDbName = mongoUrl.match(/\/([^/?]+)(\?|$)/)?.[1];
-  const dbName = uriDbName && uriDbName !== "" ? uriDbName : (config.db.name !== "railway" ? config.db.name : "empcloud");
-  db = client.db(dbName);
-  await db.admin().ping();
-  logger.info(`MongoDB connected → ${dbName}`);
+  let lastError: Error | null = null;
+  for (const uri of urisToTry) {
+    try {
+      client = new MongoClient(uri, {
+        maxPoolSize: process.env.VERCEL ? 1 : 20,
+        minPoolSize: process.env.VERCEL ? 0 : 2,
+        connectTimeoutMS: 8000,
+        socketTimeoutMS: 45000,
+        serverSelectionTimeoutMS: 8000,
+      });
 
-  await createIndexes(db);
-  return db;
+      await client.connect();
+      // Prefer the database name from the URI path
+      const uriDbName = uri.match(/\/([^/?]+)(\?|$)/)?.[1];
+      const dbName = uriDbName && uriDbName !== "" ? uriDbName : (config.db.name !== "railway" ? config.db.name : "empcloud");
+      db = client.db(dbName);
+      await db.admin().ping();
+      logger.info(`MongoDB connected → ${dbName} (${uri.replace(/\/\/[^@]+@/, "//<credentials>@").substring(0, 60)})`);
+      await createIndexes(db);
+      return db;
+    } catch (err: any) {
+      lastError = err;
+      logger.warn(`MongoDB connection attempt failed: ${err.message.substring(0, 80)}`);
+      try { await client?.close(); } catch {}
+      client = null;
+      db = null;
+    }
+  }
+
+  throw lastError ?? new Error("MongoDB: all connection attempts failed");
 }
 
 export function getMongoDB(): Db {
