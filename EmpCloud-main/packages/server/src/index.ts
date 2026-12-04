@@ -82,12 +82,12 @@ async function main() {
   // Initialize database
   await initDB();
 
-  // Auto-migrate if enabled
-  if (config.db.autoMigrate) {
+  // Auto-migrate if enabled (MySQL only — MongoDB is schema-less)
+  if (config.db.autoMigrate && config.db.type !== "mongodb") {
     const { getDB } = await import("./db/connection.js");
     const { runAllMigrations } = await import("./db/run-migrations.js");
     const db = getDB();
-    await runAllMigrations(db);
+    await runAllMigrations(db as any);
   }
 
   // Bootstrap module api_url from env vars. A set <MODULE>_MODULE_URL is

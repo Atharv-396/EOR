@@ -3,9 +3,13 @@
 // =============================================================================
 
 import { getDB } from "../../db/connection.js";
-import { NotFoundError, ForbiddenError } from "../../utils/errors.js";
+import { getDBType } from "../../db/connection.js";
+import { NotFoundError } from "../../utils/errors.js";
 import { sanitizeHtml } from "../../utils/sanitize-html.js";
 import type { CreateAnnouncementInput } from "@empcloud/shared";
+
+// Priority ordering for consistent sort across both DB backends
+const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 // ---------------------------------------------------------------------------
 // Create
@@ -24,7 +28,7 @@ export async function createAnnouncement(
     content: sanitizeHtml(data.content),
     priority: data.priority || "normal",
     target_type: data.target_type || "all",
-    target_ids: data.target_ids || null,
+    target_ids: data.target_ids ? JSON.stringify(data.target_ids) : null,
     published_at: data.published_at ? new Date(data.published_at) : new Date(),
     expires_at: data.expires_at ? new Date(data.expires_at) : null,
     created_by: createdBy,
@@ -53,60 +57,124 @@ export async function listAnnouncements(
   const db = getDB();
   const page = params?.page || 1;
   const perPage = params?.perPage || 20;
+  const now = new Date();
 
-  let query = db("announcements")
-    .where({ "announcements.organization_id": orgId, "announcements.is_active": true })
-    .where(function () {
-      this.whereNull("announcements.published_at").orWhere(
-        "announcements.published_at",
-        "<=",
-        new Date()
-      );
-    })
-    .where(function () {
-      this.whereNull("announcements.expires_at").orWhere(
-        "announcements.expires_at",
-        ">",
-        new Date()
-      );
-    });
+  if (getDBType() === "mongodb") {
+    // MongoDB aggregation pipeline — replaces raw SQL JSON functions
+    const { getMongoDB } = await import("../../db/mongo-connection.js");
+    const mongoDb = getMongoDB();
 
-  // Target filtering: show announcements targeted to this user
-  if (params?.userRole || params?.userDepartmentId) {
-    query = query.where(function () {
-      // "all" targets are always visible
-      this.where("announcements.target_type", "all");
+    const matchFilter: any = {
+      organization_id: orgId,
+      is_active: true,
+      $and: [
+        { $or: [{ published_at: null }, { published_at: { $lte: now } }] },
+        { $or: [{ expires_at: null }, { expires_at: { $gt: now } }] },
+      ],
+    };
 
-      // Department-targeted announcements
+    // Target filtering for department / role
+    if (params?.userRole || params?.userDepartmentId) {
+      const targetOr: any[] = [{ target_type: "all" }];
+
       if (params?.userDepartmentId) {
-        this.orWhere(function () {
-          this.where("announcements.target_type", "department")
-            .whereNotNull("announcements.target_ids")
-            .whereRaw("JSON_VALID(announcements.target_ids)")
-            .whereRaw(
-              "JSON_CONTAINS(announcements.target_ids, ?)",
-              [JSON.stringify(String(params.userDepartmentId))]
-            );
+        targetOr.push({
+          target_type: "department",
+          target_ids: { $ne: null },
+          $expr: {
+            $in: [String(params.userDepartmentId), {
+              $ifNull: [{ $objectToArray: { $literal: {} } }, "$target_ids_arr"]
+            }]
+          },
+        });
+        // Simpler: just check if the array field contains the id
+        targetOr[targetOr.length - 1] = {
+          target_type: "department",
+          target_ids: { $elemMatch: { $eq: String(params.userDepartmentId) } },
+        };
+      }
+
+      if (params?.userRole) {
+        targetOr.push({
+          target_type: "role",
+          target_ids: { $elemMatch: { $eq: params.userRole } },
         });
       }
 
-      // Role-targeted announcements
+      matchFilter.$and.push({ $or: targetOr });
+    }
+
+    const total = await mongoDb.collection("announcements").countDocuments(matchFilter);
+
+    const announcementsRaw = await mongoDb.collection("announcements")
+      .find(matchFilter)
+      .sort({ priority: 1, published_at: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .toArray();
+
+    // Add priority sort by our mapping
+    announcementsRaw.sort((a: any, b: any) => {
+      const pa = PRIORITY_ORDER[a.priority] ?? 2;
+      const pb = PRIORITY_ORDER[b.priority] ?? 2;
+      return pa - pb;
+    });
+
+    // Attach read status
+    const announcements = await Promise.all(
+      announcementsRaw.map(async (ann: any) => {
+        const readRecord = await mongoDb.collection("announcement_reads").findOne({
+          announcement_id: ann._id,
+          user_id: userId,
+        });
+        return { ...ann, id: ann._id, read_at: readRecord?.read_at || null };
+      })
+    );
+
+    return { announcements, total };
+  }
+
+  // MySQL path (unchanged)
+  let query = db("announcements")
+    .where({ "announcements.organization_id": orgId, "announcements.is_active": true })
+    .where(function (this: any) {
+      this.whereNull("announcements.published_at").orWhere(
+        "announcements.published_at", "<=", now
+      );
+    })
+    .where(function (this: any) {
+      this.whereNull("announcements.expires_at").orWhere(
+        "announcements.expires_at", ">", now
+      );
+    });
+
+  if (params?.userRole || params?.userDepartmentId) {
+    query = query.where(function (this: any) {
+      this.where("announcements.target_type", "all");
+      if (params?.userDepartmentId) {
+        this.orWhere(function (this: any) {
+          this.where("announcements.target_type", "department")
+            .whereNotNull("announcements.target_ids")
+            .whereRaw("JSON_VALID(announcements.target_ids)")
+            .whereRaw("JSON_CONTAINS(announcements.target_ids, ?)", [
+              JSON.stringify(String(params.userDepartmentId)),
+            ]);
+        });
+      }
       if (params?.userRole) {
-        this.orWhere(function () {
+        this.orWhere(function (this: any) {
           this.where("announcements.target_type", "role")
             .whereNotNull("announcements.target_ids")
             .whereRaw("JSON_VALID(announcements.target_ids)")
-            .whereRaw(
-              "JSON_CONTAINS(announcements.target_ids, ?)",
-              [JSON.stringify(params.userRole)]
-            );
+            .whereRaw("JSON_CONTAINS(announcements.target_ids, ?)", [
+              JSON.stringify(params.userRole),
+            ]);
         });
       }
     });
   }
 
-  const countQuery = query.clone().count("announcements.id as count");
-  const [{ count }] = await countQuery;
+  const [{ count }] = await query.clone().count("announcements.id as count");
 
   const announcements = await query
     .clone()
@@ -117,17 +185,12 @@ export async function listAnnouncements(
         [userId]
       )
     )
-    .orderByRaw(
-      `FIELD(announcements.priority, 'urgent', 'high', 'normal', 'low')`
-    )
+    .orderByRaw(`FIELD(announcements.priority, 'urgent', 'high', 'normal', 'low')`)
     .orderBy("announcements.published_at", "desc")
     .limit(perPage)
     .offset((page - 1) * perPage);
 
-  return {
-    announcements,
-    total: Number(count),
-  };
+  return { announcements, total: Number(count) };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +208,6 @@ export async function getAnnouncement(
     .first();
   if (!announcement) throw new NotFoundError("Announcement");
 
-  // Attach read status if userId is provided
   if (userId) {
     const readRecord = await db("announcement_reads")
       .where({ announcement_id: announcementId, user_id: userId })
@@ -177,6 +239,7 @@ export async function updateAnnouncement(
   if (sanitizedData.content) sanitizedData.content = sanitizeHtml(sanitizedData.content);
   if (sanitizedData.expires_at) sanitizedData.expires_at = new Date(sanitizedData.expires_at);
   if (sanitizedData.published_at) sanitizedData.published_at = new Date(sanitizedData.published_at);
+  if (sanitizedData.target_ids) sanitizedData.target_ids = JSON.stringify(sanitizedData.target_ids);
 
   await db("announcements")
     .where({ id: announcementId })
@@ -189,12 +252,8 @@ export async function updateAnnouncement(
 // Soft Delete
 // ---------------------------------------------------------------------------
 
-export async function deleteAnnouncement(
-  orgId: number,
-  announcementId: number
-): Promise<void> {
+export async function deleteAnnouncement(orgId: number, announcementId: number): Promise<void> {
   const db = getDB();
-
   const existing = await db("announcements")
     .where({ id: announcementId, organization_id: orgId, is_active: true })
     .first();
@@ -221,21 +280,28 @@ export async function markAsRead(
     .first();
   if (!existing) throw new NotFoundError("Announcement");
 
-  // Upsert — ignore duplicate
-  await db.raw(
-    `INSERT IGNORE INTO announcement_reads (announcement_id, user_id, read_at) VALUES (?, ?, ?)`,
-    [announcementId, userId, new Date()]
-  );
+  if (getDBType() === "mongodb") {
+    const { getMongoDB } = await import("../../db/mongo-connection.js");
+    const mongoDb = getMongoDB();
+    // Upsert read record
+    await mongoDb.collection("announcement_reads").updateOne(
+      { announcement_id: announcementId, user_id: userId },
+      { $setOnInsert: { announcement_id: announcementId, user_id: userId, read_at: new Date() } },
+      { upsert: true }
+    );
+  } else {
+    await db.raw(
+      `INSERT IGNORE INTO announcement_reads (announcement_id, user_id, read_at) VALUES (?, ?, ?)`,
+      [announcementId, userId, new Date()]
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Read Status
 // ---------------------------------------------------------------------------
 
-export async function getReadStatus(
-  announcementId: number,
-  orgId: number
-) {
+export async function getReadStatus(announcementId: number, orgId: number) {
   const db = getDB();
 
   const existing = await db("announcements")
@@ -268,56 +334,87 @@ export async function getUnreadCount(
   userDepartmentId?: number | null
 ): Promise<number> {
   const db = getDB();
+  const now = new Date();
 
+  if (getDBType() === "mongodb") {
+    const { getMongoDB } = await import("../../db/mongo-connection.js");
+    const mongoDb = getMongoDB();
+
+    // Get read announcement ids for this user
+    const readRecords = await mongoDb
+      .collection("announcement_reads")
+      .find({ user_id: userId })
+      .project({ announcement_id: 1 })
+      .toArray();
+    const readIds = readRecords.map((r: any) => r.announcement_id);
+
+    const matchFilter: any = {
+      organization_id: orgId,
+      is_active: true,
+      _id: { $nin: readIds },
+      $and: [
+        { $or: [{ published_at: null }, { published_at: { $lte: now } }] },
+        { $or: [{ expires_at: null }, { expires_at: { $gt: now } }] },
+      ],
+    };
+
+    if (userRole || userDepartmentId) {
+      const targetOr: any[] = [{ target_type: "all" }];
+      if (userDepartmentId) {
+        targetOr.push({
+          target_type: "department",
+          target_ids: { $elemMatch: { $eq: String(userDepartmentId) } },
+        });
+      }
+      if (userRole) {
+        targetOr.push({
+          target_type: "role",
+          target_ids: { $elemMatch: { $eq: userRole } },
+        });
+      }
+      matchFilter.$and.push({ $or: targetOr });
+    }
+
+    return mongoDb.collection("announcements").countDocuments(matchFilter);
+  }
+
+  // MySQL path
   let query = db("announcements")
     .where({ "announcements.organization_id": orgId, "announcements.is_active": true })
-    .where(function () {
-      this.whereNull("announcements.published_at").orWhere(
-        "announcements.published_at",
-        "<=",
-        new Date()
-      );
+    .where(function (this: any) {
+      this.whereNull("announcements.published_at").orWhere("announcements.published_at", "<=", now);
     })
-    .where(function () {
-      this.whereNull("announcements.expires_at").orWhere(
-        "announcements.expires_at",
-        ">",
-        new Date()
-      );
+    .where(function (this: any) {
+      this.whereNull("announcements.expires_at").orWhere("announcements.expires_at", ">", now);
     })
-    .whereNotExists(function () {
+    .whereNotExists(function (this: any) {
       this.select(db.raw(1))
         .from("announcement_reads")
         .whereRaw("announcement_reads.announcement_id = announcements.id")
         .where("announcement_reads.user_id", userId);
     });
 
-  // Target filtering
   if (userRole || userDepartmentId) {
-    query = query.where(function () {
+    query = query.where(function (this: any) {
       this.where("announcements.target_type", "all");
-
       if (userDepartmentId) {
-        this.orWhere(function () {
+        this.orWhere(function (this: any) {
           this.where("announcements.target_type", "department")
             .whereNotNull("announcements.target_ids")
             .whereRaw("JSON_VALID(announcements.target_ids)")
-            .whereRaw(
-              "JSON_CONTAINS(announcements.target_ids, ?)",
-              [JSON.stringify(String(userDepartmentId))]
-            );
+            .whereRaw("JSON_CONTAINS(announcements.target_ids, ?)", [
+              JSON.stringify(String(userDepartmentId)),
+            ]);
         });
       }
-
       if (userRole) {
-        this.orWhere(function () {
+        this.orWhere(function (this: any) {
           this.where("announcements.target_type", "role")
             .whereNotNull("announcements.target_ids")
             .whereRaw("JSON_VALID(announcements.target_ids)")
-            .whereRaw(
-              "JSON_CONTAINS(announcements.target_ids, ?)",
-              [JSON.stringify(userRole)]
-            );
+            .whereRaw("JSON_CONTAINS(announcements.target_ids, ?)", [
+              JSON.stringify(userRole),
+            ]);
         });
       }
     });

@@ -1,27 +1,41 @@
 // =============================================================================
-// EMP CLOUD — Database Connection (Knex)
+// EMP CLOUD — Database Connection
+// Routes to MySQL (Knex) or MongoDB (via KnexMongoAdapter) based on DB_TYPE.
+// All service code calls getDB()("table").where(...) unchanged — the adapter
+// implements the full Knex chainable API on top of MongoDB.
 // =============================================================================
 
 import knex, { Knex } from "knex";
 import { config } from "../config/index.js";
 import { logger } from "../utils/logger.js";
+import { initMongoDB } from "./mongo-connection.js";
+import { createKnexMongoAdapter } from "./knex-mongo-adapter.js";
 
-let db: Knex | null = null;
+type DBHandle = Knex | ReturnType<typeof createKnexMongoAdapter>;
 
-export async function initDB(): Promise<Knex> {
+let db: DBHandle | null = null;
+let _dbType: "mysql" | "mongodb" = "mysql";
+
+export async function initDB(): Promise<DBHandle> {
   if (db) return db;
 
-  // SSL support — set DB_SSL=true when connecting to Railway's public TCP
-  // endpoint or any hosted MySQL that requires encrypted connections.
-  // The rejectUnauthorized:false setting trusts Railway's self-signed cert
-  // without needing to bundle a CA certificate. For the internal Railway
-  // private network (mysql.railway.internal) SSL is not required and this
-  // flag should be left unset or false.
+  _dbType = config.db.type;
+  logger.info(`Database initialising: ${_dbType.toUpperCase()}`);
+
+  // ── MongoDB path ──────────────────────────────────────────────────────────
+  if (_dbType === "mongodb") {
+    const mongoDb = await initMongoDB();
+    db = createKnexMongoAdapter(mongoDb);
+    logger.info("MongoDB adapter ready — all getDB() calls routed to MongoDB");
+    return db;
+  }
+
+  // ── MySQL / Knex path ─────────────────────────────────────────────────────
   const sslConfig = config.db.ssl
     ? { ssl: { rejectUnauthorized: false } }
     : {};
 
-  db = knex({
+  const knexInstance = knex({
     client: "mysql2",
     connection: {
       host: config.db.host,
@@ -29,45 +43,10 @@ export async function initDB(): Promise<Knex> {
       user: config.db.user,
       password: config.db.password,
       database: config.db.name,
-      // Return DATE columns as raw "YYYY-MM-DD" strings, but leave
-      // DATETIME / TIMESTAMP alone (still come back as JS Date objects).
-      //
-      // Why DATE-only: a DATE has no time component, so mysql2's default
-      // of parsing it as midnight LOCAL time causes a TZ-offset shift on
-      // any server not in UTC — a row stored as 2026-05-15 arrived at the
-      // client as "2026-05-14T18:30:00.000Z" on IST servers, breaking
-      // schedule-grid rendering (#2044).
-      //
-      // Why NOT DATETIME / TIMESTAMP: those carry meaningful time
-      // components. The frontend was built around receiving them as ISO
-      // strings (e.g. attendance check_in display via `new Date(str)
-      // .toLocaleTimeString()`). Returning them as raw "YYYY-MM-DD
-      // HH:MM:SS" strings drops the implicit UTC parsing and made
-      // check-in display 5h30m off on IST servers. Keep the Date-object
-      // path for these so toISOString() still emits a proper Z-suffixed
-      // string the browser can re-parse correctly.
-      //
-      // dateStrings: string[] is valid at runtime but missing from Knex's
-      // typings — casting through unknown bypasses without disabling
-      // strict null checks anywhere else.
       dateStrings: ["DATE"] as unknown as boolean,
-      // Interpret DATETIME / TIMESTAMP columns as UTC, explicitly, instead of
-      // inheriting the Node process's local timezone. Production runs in UTC
-      // so this is a NO-OP there; but a dev box (or any server) in another tz
-      // — e.g. IST — would otherwise read a stored UTC value as local time and
-      // shift every timestamp by the offset (a 22:00 IST instant stored as
-      // 16:30 UTC came back as 16:30 local). Pinning to "Z" makes reads/writes
-      // consistent on any host and matches how prod already behaves.
       timezone: "Z",
       ...sslConfig,
     },
-    // On Vercel each function instance is short-lived and there can be many
-    // concurrent instances.  min:2 (the traditional default) would hold 2 idle
-    // connections open per instance, quickly exhausting MySQL's connection
-    // limit.  Setting min:0 means idle instances hold zero connections; max:1
-    // caps per-instance concurrency at one (serverless functions handle one
-    // request at a time).  On a traditional long-running server (local dev,
-    // PM2, Railway) we keep the original min:2/max:20 for throughput.
     pool: process.env.VERCEL
       ? { min: 0, max: 1, acquireTimeoutMillis: 10_000, idleTimeoutMillis: 10_000 }
       : { min: 2, max: 20 },
@@ -77,47 +56,38 @@ export async function initDB(): Promise<Knex> {
     },
   });
 
-  // Slow query logging
-  db.on("query", (queryData: any) => {
-    queryData._startTime = Date.now();
+  knexInstance.on("query", (q: any) => { q._startTime = Date.now(); });
+  knexInstance.on("query-response", (_r: any, q: any) => {
+    const ms = Date.now() - (q._startTime || Date.now());
+    if (ms > 1000) logger.warn("Slow query", { sql: q.sql?.substring(0, 200), duration_ms: ms });
+  });
+  knexInstance.on("query-error", (err: any, q: any) => {
+    logger.error("Query error", { sql: q.sql?.substring(0, 200), error: err.message });
   });
 
-  db.on("query-response", (_response: any, queryData: any) => {
-    const duration = Date.now() - (queryData._startTime || Date.now());
-    if (duration > 1000) {
-      logger.warn("Slow query", {
-        sql: queryData.sql?.substring(0, 200),
-        duration_ms: duration,
-        bindings: queryData.bindings?.slice(0, 5),
-      });
-    }
-  });
+  await knexInstance.raw("SELECT 1");
+  logger.info(`MySQL connected (${config.db.host}:${config.db.port}/${config.db.name})`);
 
-  db.on("query-error", (error: any, queryData: any) => {
-    logger.error("Query error", {
-      sql: queryData.sql?.substring(0, 200),
-      error: error.message,
-      bindings: queryData.bindings?.slice(0, 5),
-    });
-  });
-
-  await db.raw("SELECT 1");
-  logger.info(`Database connected (${config.db.host}:${config.db.port}/${config.db.name})`);
-
+  db = knexInstance;
   return db;
 }
 
-export function getDB(): Knex {
-  if (!db) {
-    throw new Error("Database not initialized. Call initDB() first.");
-  }
+/** Returns the active database handle — Knex for MySQL, KnexMongoAdapter for MongoDB. */
+export function getDB(): DBHandle {
+  if (!db) throw new Error("Database not initialised. Call initDB() first.");
   return db;
+}
+
+export function getDBType(): "mysql" | "mongodb" {
+  return _dbType;
 }
 
 export async function closeDB(): Promise<void> {
-  if (db) {
-    await db.destroy();
-    db = null;
-    logger.info("Database connection closed");
+  if (!db) return;
+  if (_dbType === "mysql") {
+    await (db as Knex).destroy();
   }
+  // MongoDB connection is managed by mongo-connection.ts
+  db = null;
+  logger.info("Database connection closed");
 }

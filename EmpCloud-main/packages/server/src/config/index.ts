@@ -60,6 +60,10 @@ export const config = {
   isProd: env("NODE_ENV", "development") === "production",
 
   db: {
+    // Database type: 'mysql' or 'mongodb'
+    type: env("DB_TYPE", "mongodb").toLowerCase() as "mysql" | "mongodb",
+    
+    // MySQL configuration (kept for backward compatibility)
     host: env("DB_HOST", "localhost"),
     port: envInt("DB_PORT", 3306),
     user: env("DB_USER", "root"),
@@ -70,6 +74,10 @@ export const config = {
     // MySQL that requires encrypted connections. Leave unset for local dev
     // or Railway's internal private network (mysql.railway.internal).
     ssl: envBool("DB_SSL", false),
+    
+    // MongoDB configuration
+    mongoUrl: process.env.MONGODB_URI || process.env.DB_MONGO_URL || 
+      `mongodb://localhost:27017/empcloud`,
   },
 
   redis: {
