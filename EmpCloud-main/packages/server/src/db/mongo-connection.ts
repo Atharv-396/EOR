@@ -12,27 +12,45 @@ let db: Db | null = null;
 export async function initMongoDB(): Promise<Db> {
   if (db) return db;
 
-  const mongoUrl = process.env.MONGODB_URI || config.db.mongoUrl;
+  // Priority: MONGODB_URI env var (must be set in Render/Railway dashboard)
+  // → DB_MONGO_URL env var → localhost fallback (dev only)
+  const mongoUrl = process.env.MONGODB_URI || process.env.DB_MONGO_URL || config.db.mongoUrl;
 
-  if (!mongoUrl) {
-    throw new Error("MongoDB URI not found. Set MONGODB_URI in .env");
+  logger.info(`MongoDB URI source: ${
+    process.env.MONGODB_URI ? "MONGODB_URI env var" :
+    process.env.DB_MONGO_URL ? "DB_MONGO_URL env var" :
+    "config default (localhost)"
+  }`);
+
+  if (!mongoUrl || mongoUrl.includes("localhost")) {
+    if (!process.env.MONGODB_URI && !process.env.DB_MONGO_URL) {
+      logger.error(
+        "MONGODB_URI environment variable is not set. " +
+        "Set it in your hosting dashboard (Render/Railway) to your Atlas connection string. " +
+        "Example: mongodb+srv://user:pass@cluster.mongodb.net/empcloud"
+      );
+    }
   }
 
-  // Try the configured URI first (Atlas or remote), then fall back to local
-  const urisToTry = [mongoUrl];
-  if (!mongoUrl.includes("localhost") && !mongoUrl.includes("127.0.0.1")) {
+  // Try the configured URI first, then fall back to local only in dev
+  const urisToTry: string[] = [mongoUrl];
+  const isDev = process.env.NODE_ENV !== "production";
+  if (!mongoUrl.includes("localhost") && !mongoUrl.includes("127.0.0.1") && isDev) {
     urisToTry.push("mongodb://localhost:27017/empcloud");
   }
 
   let lastError: Error | null = null;
   for (const uri of urisToTry) {
     try {
+      const redactedUri = uri.replace(/\/\/[^@]+@/, "//<credentials>@");
+      logger.info(`Attempting MongoDB connection: ${redactedUri.substring(0, 70)}`);
+
       client = new MongoClient(uri, {
         maxPoolSize: process.env.VERCEL ? 1 : 20,
         minPoolSize: process.env.VERCEL ? 0 : 2,
-        connectTimeoutMS: 8000,
+        connectTimeoutMS: 10000,
         socketTimeoutMS: 45000,
-        serverSelectionTimeoutMS: 8000,
+        serverSelectionTimeoutMS: 10000,
       });
 
       await client.connect();
@@ -41,19 +59,19 @@ export async function initMongoDB(): Promise<Db> {
       const dbName = uriDbName && uriDbName !== "" ? uriDbName : (config.db.name !== "railway" ? config.db.name : "empcloud");
       db = client.db(dbName);
       await db.admin().ping();
-      logger.info(`MongoDB connected → ${dbName} (${uri.replace(/\/\/[^@]+@/, "//<credentials>@").substring(0, 60)})`);
+      logger.info(`MongoDB connected → ${dbName} (${redactedUri.substring(0, 60)})`);
       await createIndexes(db);
       return db;
     } catch (err: any) {
       lastError = err;
-      logger.warn(`MongoDB connection attempt failed: ${err.message.substring(0, 80)}`);
+      logger.warn(`MongoDB connection attempt failed: ${err.message.substring(0, 100)}`);
       try { await client?.close(); } catch {}
       client = null;
       db = null;
     }
   }
 
-  throw lastError ?? new Error("MongoDB: all connection attempts failed");
+  throw lastError ?? new Error("MongoDB: all connection attempts failed. Set MONGODB_URI in your environment.");
 }
 
 export function getMongoDB(): Db {
