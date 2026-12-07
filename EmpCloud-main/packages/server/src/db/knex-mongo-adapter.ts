@@ -29,13 +29,33 @@ function toMongoId(id: any): any {
 }
 
 /**
+ * Recursively converts ObjectId instances to their hex string so that
+ * cross-collection comparisons (e.g. user.organization_id !== invite.organization_id)
+ * always compare plain strings, never ObjectId vs string.
+ */
+function normalizeObjectIds(val: any): any {
+  if (val === null || val === undefined) return val;
+  if (val instanceof ObjectId) return val.toHexString();
+  if (Array.isArray(val)) return val.map(normalizeObjectIds);
+  if (typeof val === "object" && val.constructor?.name === "ObjectId") return String(val);
+  if (typeof val === "object" && !(val instanceof Date)) {
+    const out: any = {};
+    for (const [k, v] of Object.entries(val)) out[k] = normalizeObjectIds(v);
+    return out;
+  }
+  return val;
+}
+
+/**
  * Map a Knex row (which uses `id`) back to a plain object with `id` so
  * callers that read .id still work after a findOne/findMany.
+ * Also normalizes all ObjectId values to hex strings for consistent comparisons.
  */
 function outRow(doc: any): any {
   if (!doc) return doc;
   if (Array.isArray(doc)) return doc.map(outRow);
-  const { _id, ...rest } = doc;
+  const normalized = normalizeObjectIds(doc);
+  const { _id, ...rest } = normalized;
   // expose both _id and id so callers that use either keep working
   return { id: _id !== undefined ? _id : rest.id, _id, ...rest };
 }
@@ -48,6 +68,9 @@ function knexFilterToMongo(filter: Record<string, any>): Record<string, any> {
     const col = k.includes(".") ? k.split(".").pop()! : k;
     if (col === "id") {
       out["_id"] = toMongoId(v);
+    } else if (v instanceof ObjectId) {
+      // Normalize ObjectId to hex string for consistent storage/comparison
+      out[col] = v.toHexString();
     } else {
       out[col] = v;
     }
@@ -433,12 +456,18 @@ export class QueryBuilder {
     return [doc._id ?? r.insertedId];
   }
 
-  private _prepareDoc(data: any, now: Date): any {
-    const doc: any = { ...data };
-    // Convert id → _id
-    if (doc.id !== undefined) {
-      doc._id = typeof doc.id === "number" ? doc.id : doc.id;
-      delete doc.id;
+  private _prepareDoc(data: any, _now: Date): any {
+    const doc: any = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (k === "id") {
+        // Convert id → _id
+        doc["_id"] = v instanceof ObjectId ? v : v;
+      } else if (v instanceof ObjectId) {
+        // Normalize ObjectId foreign keys to hex strings for consistent comparisons
+        doc[k] = v.toHexString();
+      } else {
+        doc[k] = v;
+      }
     }
     return doc;
   }
@@ -617,8 +646,9 @@ export class QueryBuilder {
       return { [mongoField]: { $gte: w.val[0], $lte: w.val[1] } };
     }
 
-    // simple
-    const mongoVal = mongoField === "_id" ? toMongoId(w.val) : w.val;
+    // simple — normalize ObjectId values to hex strings for consistent comparison
+    const rawVal = mongoField === "_id" ? toMongoId(w.val) : w.val;
+    const mongoVal = rawVal instanceof ObjectId ? rawVal.toHexString() : rawVal;
     if (w.op === "=" || w.op === undefined) return { [mongoField]: mongoVal };
     if (w.op === "!=" || w.op === "<>") return { [mongoField]: { $ne: mongoVal } };
     return { [mongoField]: opToMongo(w.op!, mongoVal) };
