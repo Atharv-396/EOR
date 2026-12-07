@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>EMP Cloud</title>
+    <script>
+      // Render static hosting falls back to 404.html for unknown paths.
+      // Preserve the full path + query string, then redirect to index.html
+      // so React Router can handle the route client-side.
+      var path = window.location.pathname;
+      var search = window.location.search;
+      var hash = window.location.hash;
+      // Store in sessionStorage so index.html can restore it after load
+      sessionStorage.setItem('redirectPath', path + search + hash);
+      window.location.replace('/');
+    </script>
+  </head>
+  <body></body>
+</html>

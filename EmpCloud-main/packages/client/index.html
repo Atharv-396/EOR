@@ -19,6 +19,21 @@
         } catch (e) {}
       })();
     </script>
+    <!-- SPA redirect restore: when 404.html redirects here, push the original
+         path back into history so React Router renders the correct page.
+         Required for Render/GitHub Pages static hosting that lacks server-side
+         rewrite rules. -->
+    <script>
+      (function () {
+        try {
+          var redirect = sessionStorage.getItem('redirectPath');
+          if (redirect && redirect !== '/') {
+            sessionStorage.removeItem('redirectPath');
+            window.history.replaceState(null, '', redirect);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="min-h-screen antialiased">
     <div id="root"></div>
