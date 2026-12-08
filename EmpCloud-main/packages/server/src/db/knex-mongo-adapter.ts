@@ -460,8 +460,8 @@ export class QueryBuilder {
     const doc: any = {};
     for (const [k, v] of Object.entries(data)) {
       if (k === "id") {
-        // Convert id → _id
-        doc["_id"] = v instanceof ObjectId ? v : v;
+        // Convert id → _id, keeping as-is (ObjectId or string)
+        doc["_id"] = v;
       } else if (v instanceof ObjectId) {
         // Normalize ObjectId foreign keys to hex strings for consistent comparisons
         doc[k] = v.toHexString();
@@ -635,19 +635,26 @@ export class QueryBuilder {
     if (w.type === "null") return { [mongoField]: { $in: [null, undefined] } };
     if (w.type === "notNull") return { [mongoField]: { $ne: null } };
     if (w.type === "in") {
-      const vals = (w.val as any[]).map(v => mongoField === "_id" ? toMongoId(v) : v);
+      const vals = (w.val as any[]).map(v => mongoField === "_id" ? toMongoId(v) : (v instanceof ObjectId ? v.toHexString() : v));
       return { [mongoField]: { $in: vals } };
     }
     if (w.type === "notIn") {
-      const vals = (w.val as any[]).map(v => mongoField === "_id" ? toMongoId(v) : v);
+      const vals = (w.val as any[]).map(v => mongoField === "_id" ? toMongoId(v) : (v instanceof ObjectId ? v.toHexString() : v));
       return { [mongoField]: { $nin: vals } };
     }
     if (w.type === "between") {
       return { [mongoField]: { $gte: w.val[0], $lte: w.val[1] } };
     }
 
-    // simple — normalize ObjectId values to hex strings for consistent comparison
-    const rawVal = mongoField === "_id" ? toMongoId(w.val) : w.val;
+    // For _id fields: keep as ObjectId so MongoDB can match natively.
+    // For all other fields: normalize ObjectId → hex string for consistent cross-collection comparisons.
+    if (mongoField === "_id") {
+      const idVal = toMongoId(w.val);
+      if (w.op === "=" || w.op === undefined) return { _id: idVal };
+      if (w.op === "!=" || w.op === "<>") return { _id: { $ne: idVal } };
+      return { _id: opToMongo(w.op!, idVal) };
+    }
+    const rawVal = w.val instanceof ObjectId ? w.val.toHexString() : w.val;
     const mongoVal = rawVal instanceof ObjectId ? rawVal.toHexString() : rawVal;
     if (w.op === "=" || w.op === undefined) return { [mongoField]: mongoVal };
     if (w.op === "!=" || w.op === "<>") return { [mongoField]: { $ne: mongoVal } };
