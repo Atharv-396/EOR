@@ -1391,7 +1391,24 @@ export async function getInvitationInfo(token: string): Promise<{
     .where({ token_hash: hashToken(token), status: "pending" })
     .first();
 
-  if (!invitation) throw new NotFoundError("Invitation");
+  if (!invitation) {
+    // Check if it exists but was already used — give a more specific error
+    const usedInvitation = await db("invitations")
+      .where({ token_hash: hashToken(token) })
+      .first();
+    if (usedInvitation) {
+      logger.info("Invitation token found but not pending", {
+        email: usedInvitation.email,
+        status: usedInvitation.status,
+        expires_at: usedInvitation.expires_at,
+      });
+    } else {
+      logger.warn("Invitation token not found in DB", {
+        token_hash_prefix: hashToken(token).substring(0, 16),
+      });
+    }
+    throw new NotFoundError("Invitation");
+  }
   if (new Date(invitation.expires_at) < new Date()) {
     throw new NotFoundError("Invitation has expired");
   }
