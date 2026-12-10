@@ -1,5 +1,5 @@
 // =============================================================================
-// EMP CLOUD — Permissions Service
+// EMP CLOUD â€” Permissions Service
 //
 // Resolves a user's effective permission set:
 //   1. Look up the system role row (organization_id IS NULL, name = users.role).
@@ -30,7 +30,7 @@ interface RoleRow {
   organization_id: number | null;
   type: number;
   is_active: boolean;
-  permissions: string | string[]; // JSON column — driver may parse or not
+  permissions: string | string[]; // JSON column â€” driver may parse or not
   description: string | null;
 }
 
@@ -58,7 +58,7 @@ export async function resolveUserPermissions(
 ): Promise<string[]> {
   const db = getDB();
 
-  // System role — prefer the org's customization if one exists, fall back to
+  // System role â€” prefer the org's customization if one exists, fall back to
   // the NULL-scoped global default, fall back to the in-code defaults.
   // This is the "per-org override" pattern: editing a system role transparently
   // forks a global template into an org-scoped row so org A's edits don't
@@ -115,7 +115,7 @@ export function listAllPermissionKeys(): string[] {
 }
 
 /**
- * List all roles visible to a user — system roles (with the org's
+ * List all roles visible to a user â€” system roles (with the org's
  * customization preferred over the global template) plus any org-custom roles.
  *
  * If an org has customized a system role, the org-scoped row replaces the
@@ -201,17 +201,17 @@ export async function getRoleById(orgId: number, id: number): Promise<RoleRow | 
  * they're already pointed at the org's own copy, return as-is. For custom
  * roles this is a no-op pass-through.
  *
- * The fork is transparent to the caller — the API just hands back an id and
+ * The fork is transparent to the caller â€” the API just hands back an id and
  * the consumer does the actual update on it.
  */
 export async function ensureEditableRoleId(orgId: number, id: number): Promise<number> {
   const db = getDB();
   const row = await db("roles").where({ id }).first() as RoleRow | undefined;
   if (!row) throw new ValidationError("Role not found");
-  if (row.type === SYSTEM && row.organization_id === null) {
+  if (row.type === SYSTEM && row.organization_id == null) {
     return ensureOrgSystemRoleCopy(orgId, row.name);
   }
-  if (row.organization_id !== orgId) {
+  if (String(row.organization_id) !== String(orgId)) {
     throw new ValidationError("Role belongs to a different organization");
   }
   return id;
@@ -269,13 +269,13 @@ export async function updateCustomRole(params: {
 
   const isSystem = original.type === SYSTEM;
 
-  // System role on the global template → fork into an org-scoped copy. The
+  // System role on the global template â†’ fork into an org-scoped copy. The
   // edit then targets the fork. Subsequent edits hit the same fork directly.
   // Custom roles: must already be in the caller's org (no cross-org edits).
   let editableId = params.id;
-  if (isSystem && original.organization_id === null) {
+  if (isSystem && original.organization_id == null) {
     editableId = await ensureOrgSystemRoleCopy(params.orgId, original.name);
-  } else if (original.organization_id !== params.orgId) {
+  } else if (String(original.organization_id) !== String(params.orgId)) {
     throw new ValidationError("Role belongs to a different organization");
   }
 
@@ -283,7 +283,7 @@ export async function updateCustomRole(params: {
 
   if (params.name !== undefined) {
     if (isSystem) {
-      // System role names are load-bearing (users.role enum) — reject rename.
+      // System role names are load-bearing (users.role enum) â€” reject rename.
       if (params.name !== original.name) {
         throw new ValidationError("System role names cannot be changed");
       }
@@ -299,7 +299,7 @@ export async function updateCustomRole(params: {
     assertPermissionKeysValid(params.permissions);
     update.permissions = JSON.stringify([...new Set(params.permissions)]);
   }
-  // System roles can't be deactivated — every user with this role would lose
+  // System roles can't be deactivated â€” every user with this role would lose
   // all permissions. Only custom roles support `is_active`.
   if (params.is_active !== undefined && !isSystem) {
     update.is_active = params.is_active;
@@ -317,7 +317,7 @@ export async function deleteCustomRole(orgId: number, id: number): Promise<void>
   // For an org-scoped system role override: "delete" means revert to the
   // global default. Drop the org-scoped row; the resolver then falls back
   // to the NULL-scoped template / SYSTEM_ROLE_DEFAULTS.
-  if (role.type === SYSTEM && role.organization_id === orgId) {
+  if (role.type === SYSTEM && String(role.organization_id) === String(orgId)) {
     await db("roles").where({ id }).delete();
     return;
   }
@@ -325,7 +325,7 @@ export async function deleteCustomRole(orgId: number, id: number): Promise<void>
   if (role.type === SYSTEM) {
     throw new ValidationError("Global system role templates cannot be deleted");
   }
-  if (role.organization_id !== orgId) {
+  if (String(role.organization_id) !== String(orgId)) {
     throw new ValidationError("Role belongs to a different organization");
   }
   // ON DELETE CASCADE on user_roles handles assignment cleanup.
@@ -357,14 +357,14 @@ export async function assignRoleToUser(params: {
       "System roles are assigned via users.role, not user_roles. Update users.role instead.",
     );
   }
-  if (role.organization_id !== params.orgId) {
+  if (String(role.organization_id) !== String(params.orgId)) {
     throw new ValidationError("Role belongs to a different organization");
   }
 
   const targetUser = await db("users").where({ id: params.userId, organization_id: params.orgId }).first("id");
   if (!targetUser) throw new ValidationError("User not found in this organization");
 
-  // Unique (user_id, role_id) — INSERT IGNORE-style via ON CONFLICT DO NOTHING.
+  // Unique (user_id, role_id) â€” INSERT IGNORE-style via ON CONFLICT DO NOTHING.
   await db("user_roles")
     .insert({ user_id: params.userId, role_id: params.roleId, created_at: new Date() })
     .onConflict(["user_id", "role_id"])
@@ -378,7 +378,7 @@ export async function unassignRoleFromUser(
 ): Promise<void> {
   const db = getDB();
   const role = await db("roles").where({ id: roleId }).first() as RoleRow | undefined;
-  if (!role || role.organization_id !== orgId) {
+  if (!role || String(role.organization_id) !== String(orgId)) {
     throw new ValidationError("Role not found");
   }
   await db("user_roles").where({ user_id: userId, role_id: roleId }).delete();

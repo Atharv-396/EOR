@@ -1423,7 +1423,7 @@ export async function getInvitationInfo(token: string): Promise<{
     .where({ email: invitation.email })
     .first();
 
-  if (existingUser && existingUser.organization_id !== invitation.organization_id) {
+  if (existingUser && String(existingUser.organization_id) !== String(invitation.organization_id)) {
     throw new ConflictError(
       "This email is already registered with another organization. " +
         "Please contact support to transfer your account.",
@@ -1501,7 +1501,7 @@ export async function acceptInvitation(params: {
       .where({ email: invitation.email })
       .first();
 
-    if (existingUser && existingUser.organization_id !== invitation.organization_id) {
+    if (existingUser && String(existingUser.organization_id) !== String(invitation.organization_id)) {
       throw new ConflictError(
         "This email is already registered with another organization. " +
           "Please contact support to transfer your account.",
