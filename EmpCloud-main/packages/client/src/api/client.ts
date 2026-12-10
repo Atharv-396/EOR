@@ -13,13 +13,38 @@ import {
 // ---------------------------------------------------------------------------
 // Base URL resolution
 // ---------------------------------------------------------------------------
-// In development Vite proxies /api → localhost:3000, so a relative path works.
-// When frontend and backend are on separate domains (e.g. Vercel frontend +
-// Vercel backend), set VITE_API_BASE_URL to the backend origin:
-//   VITE_API_BASE_URL=https://empcloud-api.vercel.app
-// The value must NOT have a trailing slash.
+// Priority:
+//   1. VITE_API_BASE_URL env var (set at build time in .env.production)
+//   2. Auto-detect: if frontend is on *.onrender.com, derive backend URL
+//      by replacing "frontend" with "backend" in the hostname
+//   3. Fallback: empty string (Vite dev proxy handles /api → localhost:3000)
 // ---------------------------------------------------------------------------
-const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ?? "";
+function resolveApiOrigin(): string {
+  // 1. Explicit env var (most reliable — baked in at build time)
+  const envUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "");
+  if (envUrl) return envUrl;
+
+  // 2. Auto-detect Render deployment
+  //    empcloud-frontend.onrender.com → empcloud-backend.onrender.com
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host.endsWith(".onrender.com")) {
+      // Replace "frontend" with "backend" (or "client" with "server")
+      const backendHost = host
+        .replace("empcloud-frontend", "empcloud-backend")
+        .replace("-frontend.", "-backend.")
+        .replace("-client.", "-server.");
+      if (backendHost !== host) {
+        return `${window.location.protocol}//${backendHost}`;
+      }
+    }
+  }
+
+  // 3. Dev: empty string — Vite proxy handles /api → localhost:3000
+  return "";
+}
+
+const API_ORIGIN = resolveApiOrigin();
 
 const api = axios.create({
   baseURL: `${API_ORIGIN}/api/v1`,
