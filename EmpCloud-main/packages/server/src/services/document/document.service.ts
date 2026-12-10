@@ -269,7 +269,7 @@ async function getDocumentRaw(
   if (requestingUserId !== undefined) {
     const HR_ROLES = ["hr_admin", "org_admin", "super_admin"];
     const isHR = requestingUserRole ? HR_ROLES.includes(requestingUserRole) : false;
-    if (doc.user_id !== requestingUserId && !isHR) {
+    if (String(doc.user_id) !== String(requestingUserId) && !isHR) {
       throw new ForbiddenError("You do not have permission to view this document");
     }
   }

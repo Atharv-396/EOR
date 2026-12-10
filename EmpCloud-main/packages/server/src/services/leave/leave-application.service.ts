@@ -335,7 +335,7 @@ export async function cancelLeave(
   if (!application) throw new NotFoundError("Leave application");
 
   // Verify ownership: allow if the user owns the leave, or if the user is HR
-  if (application.user_id !== userId) {
+  if (String(application.user_id) !== String(userId)) {
     const actingUser = await db("users").where({ id: userId, organization_id: orgId }).first();
     const isHR = actingUser && ["hr_admin", "org_admin"].includes(actingUser.role);
     if (!isHR) throw new ForbiddenError("Not authorized to cancel this leave application");
@@ -426,7 +426,7 @@ export async function updateLeave(
 
   // Ownership: only the applicant can edit (HR cancels via the cancel route,
   // not edit — different audit trail).
-  if (existing.user_id !== userId) {
+  if (String(existing.user_id) !== String(userId)) {
     throw new ForbiddenError("Not authorized to edit this leave application");
   }
 
