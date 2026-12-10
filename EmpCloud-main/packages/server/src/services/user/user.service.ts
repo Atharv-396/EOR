@@ -1403,13 +1403,22 @@ export async function getInvitationInfo(token: string): Promise<{
         expires_at: usedInvitation.expires_at,
       });
     } else {
+      // Log total count so we can verify which DB we're in
+      const totalInvitations = await db("invitations").count("* as count");
       logger.warn("Invitation token not found in DB", {
         token_hash_prefix: hashToken(token).substring(0, 16),
+        total_invitations_in_db: totalInvitations,
       });
     }
     throw new NotFoundError("Invitation");
   }
   if (new Date(invitation.expires_at) < new Date()) {
+    logger.warn("Invitation link expired", {
+      email: invitation.email,
+      expires_at: invitation.expires_at,
+      now: new Date().toISOString(),
+      diff_hours: ((new Date(invitation.expires_at).getTime() - Date.now()) / (1000 * 60 * 60)).toFixed(2),
+    });
     throw new NotFoundError("Invitation has expired");
   }
 

@@ -60,6 +60,7 @@ export async function initMongoDB(): Promise<Db> {
       db = client.db(dbName);
       await db.admin().ping();
       logger.info(`MongoDB connected → ${dbName} (${redactedUri.substring(0, 60)})`);
+      logger.info(`MongoDB database name: "${dbName}" (from URI path: "${uriDbName || 'not set'}")`);
       await createIndexes(db);
       return db;
     } catch (err: any) {
