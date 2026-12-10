@@ -211,11 +211,9 @@ async function main() {
     const data: Record<string, string> = {
       status: "healthy",
       timestamp: new Date().toISOString(),
+      version: "1.0.0",
+      commit: "84b73df", // updated each deploy to verify Render has latest code
     };
-    // Only expose version in non-production environments
-    if (!config.isProd) {
-      data.version = "1.0.0";
-    }
     sendSuccess(res, data);
   });
 
